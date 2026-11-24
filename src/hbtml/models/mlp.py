@@ -270,10 +270,10 @@ def train_mlp(
     print()
 
     # paths
-    env_path = lambda env_var, fallback: os.getenv(env_var) or os.path.join(os.environ["ETE_DATA_DIR"], fallback)
-    writer_path = os.path.join(env_path("ETE_TENSORBOARD_DIR", "tensorboard"), run_name)
-    model_path = os.path.join(env_path("ETE_MODEL_DIR", "models"), f"{run_name}.pt")
-    cache_path = os.path.join(env_path("ETE_CACHE_DIR", "cache"), MODEL_TYPE)
+    env_path = lambda env_var, fallback: os.getenv(env_var) or os.path.join(os.environ["HBTML_DATA_DIR"], fallback)
+    writer_path = os.path.join(env_path("HBTML_TENSORBOARD_DIR", "tensorboard"), run_name)
+    model_path = os.path.join(env_path("HBTML_MODEL_DIR", "models"), f"{run_name}.pt")
+    cache_path = os.path.join(env_path("HBTML_CACHE_DIR", "cache"), MODEL_TYPE)
 
     # prepare fold indices
     valid_folds = [(cfg.data.fold + 1) % cfg.data.n_folds]
