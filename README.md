@@ -11,6 +11,6 @@ Before running the code, make sure to export two environment variables:
 Setup locally in an environment with Python 3.13 installed:
 
 ```bash
-pip install -e .[dev]
+pip install -e .[dev] --extra-index-url https://download.pytorch.org/whl/cu126
 pre-commit install
 ```
