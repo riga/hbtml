@@ -19,3 +19,13 @@ Setup locally in an environment with Python 3.13 installed:
 pip install -e .[dev] --extra-index-url https://download.pytorch.org/whl/cu126
 pre-commit install
 ```
+
+## Train a model
+
+```bash
+# simple MLP
+python src/hbtml/models/mlp.py --help
+
+# transformer
+python src/hbtml/models/transformer.py --help
+```
