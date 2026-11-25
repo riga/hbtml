@@ -557,7 +557,11 @@ def train_transformer(
     rich.print(f"validation split: [bold]{len(valid_sampler):_}[/]")
     rich.print(f"sampling keys   : [bold]{', '.join(sampler_keys)}[/]")
     print("training sampler:")
-    print_sampler_tree(train_sampler, names={name: list(tc.train_data) for name, tc in training_classes.items()})
+    print_sampler_tree(
+        train_sampler,
+        names={name: list(tc.train_data) for name, tc in training_classes.items()},
+        batch_size=cfg.training.batch_size,
+    )
     print("")
 
     # define model, keeping all constructor arguments but the generator to store them in the checkpoint

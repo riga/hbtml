@@ -13,7 +13,7 @@ import rich
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from hbtml._types import Any, Callable, Collection, Sequence
+from hbtml._types import Any, Callable, Collection, Literal, Sequence
 from hbtml.data import TrainingClass, build_sampler, load_training_data
 from hbtml.features import PreprocessGlobal, PreprocessLBN, TrainingFeatures
 from hbtml.layers import CategoricalEmbedding, DenseBlock
@@ -42,6 +42,7 @@ class Model(torch.nn.Module):
         *,
         embedding_values: list[list[int]],
         embedding_dim: int,
+        layout: Literal["default", "dense"],
         units: list[int],
         activation: str,
         lbn_dim: int,
@@ -52,6 +53,10 @@ class Model(torch.nn.Module):
         generator: torch.Generator | None = None,
     ) -> None:
         super().__init__()
+
+        if layout not in (known_layouts := ("default", "dense")):
+            raise ValueError(f"unknown layout '{layout}', known values: {known_layouts}")
+        self.layout = layout
 
         # preprocessing of input objects to global features
         self.preprocess_global = PreprocessGlobal()
@@ -72,7 +77,7 @@ class Model(torch.nn.Module):
 
         # define sequential blocks
         self.blocks = torch.nn.ModuleList()
-        for n_out in units:
+        for i, n_out in enumerate(units):
             block = DenseBlock(
                 n_in=n_in,
                 n_out=n_out,
@@ -82,7 +87,10 @@ class Model(torch.nn.Module):
                 generator=generator,
             )
             self.blocks.append(block)
-            n_in = n_out
+            if layout == "dense":  # ruff: ignore[if-else-block-instead-of-if-exp]
+                n_in = (n_in + n_out) if i >= 1 else n_out
+            else:
+                n_in = n_out
 
         # output layer, deterministically initialized
         self.head = torch.nn.Linear(n_in, output_dim)
@@ -136,8 +144,12 @@ class Model(torch.nn.Module):
         y = torch.cat(to_concat, dim=-1)
 
         # pass through sequential blocks
-        for block in self.blocks:
-            y = block(y)
+        for i, block in enumerate(self.blocks):
+            y_ = block(y)
+            if self.layout == "dense":  # ruff: ignore[if-else-block-instead-of-if-exp]
+                y = torch.cat([y, y_], dim=-1) if i >= 1 else y_
+            else:  # default
+                y = y_
 
         # pass through output layer
         y = self.head(y)
@@ -146,6 +158,7 @@ class Model(torch.nn.Module):
 
 
 def train_mlp(
+    layout: Literal["default", "dense"] = "default",
     units: Sequence[int] = (128, 128, 128, 128, 128, 128),
     batch_norm: bool = False,
     learning_rate: float = 2e-3,
@@ -215,6 +228,7 @@ def train_mlp(
             },
         },
         "model": {
+            "layout": layout,
             "units": list(units),
             "embedding_dim": 4,
             "activation": "gelu",
@@ -277,6 +291,7 @@ def train_mlp(
             ("", MODEL_TYPE),
             ("FD", cfg.data.fold),
             ("SD", cfg.general.seed),
+            ("LO", cfg.model.layout),
             ("UN", cfg.model.units),
             ("AC", cfg.model.activation),
             ("LB", cfg.model.lbn_dim),
@@ -336,7 +351,11 @@ def train_mlp(
     rich.print(f"validation split: [bold]{len(valid_sampler):_}[/]")
     rich.print(f"sampling keys   : [bold]{', '.join(sampler_keys)}[/]")
     print("training sampler:")
-    print_sampler_tree(train_sampler, names={name: list(tc.train_data) for name, tc in training_classes.items()})
+    print_sampler_tree(
+        train_sampler,
+        names={name: list(tc.train_data) for name, tc in training_classes.items()},
+        batch_size=cfg.training.batch_size,
+    )
     print("")
 
     # define model, keeping all constructor arguments but the generator to store them in the checkpoint
@@ -487,6 +506,13 @@ def _setup_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def _add_arguments(parser: argparse.ArgumentParser) -> None:
     defaults = get_default_args(train_mlp)
+    parser.add_argument(
+        "--layout",
+        type=str,
+        choices=["default", "dense"],
+        default=defaults.layout,
+        help="type of connection layout in the MLP; default: %(default)s",
+    )
     parser.add_argument(
         "--units",
         type=int,
@@ -639,6 +665,7 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _run(args: argparse.Namespace) -> None:
     train_mlp(
+        layout=args.layout,
         units=args.units,
         batch_norm=args.batch_norm,
         learning_rate=args.learning_rate,

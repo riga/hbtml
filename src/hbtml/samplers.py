@@ -443,6 +443,7 @@ def print_sampler_tree(
     names: Mapping[str, Any] | Sequence[str] | None = None,
     name: str | None = None,
     bar_width: int = 16,
+    batch_size: int | None = None,
 ) -> None:
     """
     Prints the tree of a *sampler* as a table with allocations, events, weights and batch shares of leaves. *names*
@@ -483,6 +484,8 @@ def print_sampler_tree(
     table.add_column("Events", justify="right", no_wrap=True)
     table.add_column("Weight", no_wrap=True)
     table.add_column("Batch composition", no_wrap=True)
+    if batch_size:
+        table.add_column("Batches / epoch", justify="right", no_wrap=True)
 
     def add_children(
         parent: MultiSampler,
@@ -501,15 +504,21 @@ def print_sampler_tree(
             weight = parent.normalized_weights[i]
             child_share = share * weight
             share_str = ""
+            bpe_str = ""
             if not isinstance(child, MultiSampler):
                 share_str = f"{bar(child_share / full_share, bar_color(depth))} {child_share:6.1%}"
-            table.add_row(
+                if batch_size:
+                    bpe_str = f"{round(len(child) / (child_share * batch_size)):_}"
+            row = [
                 label(child, text, prefix + branch, label_color(depth)),
                 str(child.allocation) if isinstance(child, MultiSampler) else "",
                 f"{len(child):_}",
                 f"[dim]{prefix + branch}[/][{label_color(depth)}]{weight:.1%}[/]",
                 share_str,
-            )
+            ]
+            if batch_size:
+                row.append(bpe_str)
+            table.add_row(*row)
             if isinstance(child, MultiSampler):
                 add_children(child, grandchild_names, prefix + indent, child_share, depth + 1)
 
