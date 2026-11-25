@@ -10,14 +10,20 @@ __all__ = [
     "encode_value",
     "get_arg_names",
     "get_default_args",
+    "hbtml_path",
     "split_strings",
 ]
 
 import copy
 import dataclasses
 import inspect
+import os
 
 from hbtml._types import Any, Callable, ClassVar, Self, Sequence, cast
+
+
+def hbtml_path(env_var: str, fallback: str) -> str:
+    return os.getenv(env_var) or os.path.join(os.environ["HBTML_DATA_DIR"], fallback)
 
 
 def edges_from_bins(bins: int, x_range: tuple[float, float]) -> tuple[float, ...]:

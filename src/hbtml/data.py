@@ -26,8 +26,7 @@ import torch
 from hbtml._types import Any, Collection, Literal, Protocol, Self
 from hbtml.processes import Channel, Process
 from hbtml.samplers import MultiSampler, SingleSampler
-
-data_dir = os.environ["HBTML_DATA_DIR"]
+from hbtml.util import hbtml_path
 
 
 @dataclasses.dataclass
@@ -166,7 +165,8 @@ def _load_data(
         channel_ids = sorted((Channel.get(c) if isinstance(c, str) else c).id for c in channels)
 
     # determine files to load
-    process_path = os.path.join(data_dir, "mc", process_name)
+    mc_path = hbtml_path("HBTML_MC_DIR", "mc")
+    process_path = os.path.join(mc_path, process_name)
     files = sorted(glob.glob(os.path.join(process_path, "*.parquet")))
     if not files:
         raise FileNotFoundError(f"no selected files found for process '{process_name}' in {process_path}")

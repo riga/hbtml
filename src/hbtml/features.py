@@ -481,3 +481,242 @@ class PreprocessGlobal(torch.nn.Module):
         object_cat = None
 
         return global_cont, object_cat
+
+
+class PreprocessObjects(torch.nn.Module):
+    """
+    Opinionated preprocessing raw object qunatities from ``TrainingFeatures`` to object features.
+    """
+
+    def __init__(
+        self,
+        center: torch.Tensor | None = None,
+        scale: torch.Tensor | None = None,
+        use_pairs: bool = False,
+        pairs_center: torch.Tensor | None = None,
+        pairs_scale: torch.Tensor | None = None,
+    ) -> None:
+        super().__init__()
+
+        # object continuous feature standardization, with each object-feature combination treated independently
+        self.standardizer = Standardizer(size=self.n_out[0] * self.n_out[1], center=center, scale=scale)
+
+        # pair continuous features standardization (if any)
+        self.use_pairs = use_pairs
+        self.pairs_standardizer = (
+            Standardizer(size=self.n_out_pairs[-1], center=pairs_center, scale=pairs_scale)
+            if self.use_pairs
+            else None
+        )
+
+    @property
+    def n_out(self) -> tuple[int, int]:
+        # number of objects (lep1-2, jet1-6, met) and continuous features
+        TF = TrainingFeatures
+        return (TF.LeptonLayout.N + TF.JetLayout.N + 1, 10)
+
+    @property
+    def n_out_pairs(self) -> tuple[int, int, int]:
+        n_objs = self.n_out[0]
+        return (n_objs, n_objs, 5) if self.use_pairs else (0, 0, 0)
+
+    @property
+    def embedding_values(self) -> list[list[int]]:
+        return [
+            [0, 1, 2, 3, 4, 5, 6],  # object types, missing=0, e=1, mu=2, tau=3, bjet=4, jet=5, met=6
+            [-1, 0, 1, 10, 11],  # tau decay mode, -1 for all other objects
+        ]
+
+    def standardize(
+        self,
+        training_classes: Collection[TrainingClass],
+        sampler: MultiSampler,
+        device: torch.device | str | None = None,
+        generator: torch.Generator | None = None,
+    ) -> None:
+        def values_func(event_data):
+            return self.forward(
+                event_data.inputs["objects"],
+                standardize=False,
+                missing_value=float("nan"),
+                eager=True,
+            )[0]
+
+        def update_func(values, weights):
+            # features that never apply to an object slot (e.g. charge of jets) are nan in all events, so set them to
+            # zero to obtain the identity standardization
+            values = values.flatten(start_dim=1)
+            return values.where(~values.isnan().all(dim=0), 0.0), weights
+
+        self.standardizer.measure(
+            training_classes,
+            sampler,
+            values_func,
+            update_func,
+            device=device,
+            generator=generator,
+        )
+
+        if self.pairs_standardizer is not None:
+            def values_func_pairs(event_data):
+                return self.forward(
+                    event_data.inputs["objects"],
+                    standardize=False,
+                    missing_value=float("nan"),
+                    eager=True,
+                )[3]
+
+            def update_func_pairs(values, weights):
+                weights = weights[:, None, None].expand(*values.shape[:-1])
+                return values.reshape(-1, values.shape[-1]), weights.reshape(-1)
+
+            self.pairs_standardizer.measure(
+                training_classes,
+                sampler,
+                values_func_pairs,
+                update_func_pairs,
+                device=device,
+                generator=generator,
+            )
+
+    def forward(
+        self,
+        objects: torch.Tensor,
+        standardize: bool = True,
+        missing_value: float = 0.0,
+        eager: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        fn = inspect.unwrap(self._forward) if eager else self._forward
+        return fn(
+            objects,
+            self.standardizer.center,
+            self.standardizer.scale,
+            self.use_pairs,
+            self.pairs_standardizer.center if self.pairs_standardizer is not None else None,
+            self.pairs_standardizer.scale if self.pairs_standardizer is not None else None,
+            torch.tensor(missing_value).to(objects.device),
+            standardize,
+        )
+
+    @staticmethod
+    @torch.compile(dynamic=True)
+    def _forward(
+        objects: torch.Tensor,
+        center: torch.Tensor,
+        scale: torch.Tensor,
+        use_pairs: bool,
+        pairs_center: torch.Tensor | None,
+        pairs_scale: torch.Tensor | None,
+        missing_value: torch.Tensor,  # scalar
+        standardize: bool,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        eps = 1e-6
+        TF = TrainingFeatures
+        L, J, M = TF.LeptonLayout, TF.JetLayout, TF.MetLayout
+
+        # unpack (N,128) objects, see TrainingFeatures.features; neutrinos, jet hhbtag scores, lepton impact parameter
+        # errors and met covariances are not used as object features
+        leps, jets, met, _ = TF.unpack_objects(objects)
+
+        # (N,O) values of all objects in the order lep1-2, jet1-6, met, with nans where not applicable (also for
+        # lepton features of the wrong lepton type, e.g. tau ids for e/mu), which are excluded from the standardization
+        # and finally filled with the missing value
+        nans = [torch.full_like(t[..., 0], torch.nan) for t in (leps, jets, met[:, None])]
+        zeros = [torch.zeros_like(t) for t in nans]
+
+        def cat(*values: torch.Tensor | None, fill: list[torch.Tensor] = nans) -> torch.Tensor:
+            return torch.cat([f if v is None else v for v, f in zip(values, fill)], dim=1)
+
+        pt = cat(leps[:, :, L.PT], jets[:, :, J.PT], met[:, M.PT, None]).clamp_min(eps)
+        eta = cat(leps[:, :, L.ETA], jets[:, :, J.ETA], None)
+        phi = cat(leps[:, :, L.PHI], jets[:, :, J.PHI], met[:, M.PHI, None])
+        mass = cat(leps[:, :, L.MASS], jets[:, :, J.MASS], None)
+        btag = cat(None, jets[:, :, J.BTAG], None)
+        dxy = cat(torch.asinh(leps[:, :, L.DXY] * 1e3), None, None)
+        id_vs_e = cat(leps[:, :, L.ID_VS_E], None, None)
+        id_vs_mu = cat(leps[:, :, L.ID_VS_MU], None, None)
+        id_vs_jet = cat(leps[:, :, L.ID_VS_JET], None, None)
+
+        # missing jets are nan
+        exists = ~pt.isnan()
+
+        # continuous features (N,O,12), with angles relative to lep1
+        dphi = phi - phi[:, :1]
+        object_cont = torch.stack([
+            torch.log(pt),
+            eta,
+            torch.sin(dphi),
+            torch.cos(dphi),
+            torch.log1p(mass),
+            btag,
+            dxy,
+            id_vs_e,
+            id_vs_mu,
+            id_vs_jet,
+        ], dim=2)
+
+        # optional pair features
+        pairs_cont = None
+        if use_pairs:
+            def wrap(dphi: torch.Tensor) -> torch.Tensor:
+                return (dphi + torch.pi) % (2 * torch.pi) - torch.pi
+
+            # prepare additional per-object quantities, with met being massless and having no pz, i.e., e = pt, and
+            # zero eta to obtain the delta phi as its distance
+            e = cat(leps[:, :, L.E], jets[:, :, J.E], met[:, M.PT, None])
+            px = cat(leps[:, :, L.PX], jets[:, :, J.PX], met[:, M.PX, None])
+            py = cat(leps[:, :, L.PY], jets[:, :, J.PY], met[:, M.PY, None])
+            pz = cat(leps[:, :, L.PZ], jets[:, :, J.PZ], None, fill=zeros)
+            eta_pairs = cat(leps[:, :, L.ETA], jets[:, :, J.ETA], None, fill=zeros)
+            is_met = cat(None, None, torch.ones_like(zeros[2]), fill=zeros)
+
+            # compute pairwise terms via broadcasting
+            deta = eta_pairs[:, :, None] - eta_pairs[:, None, :]
+            dphi = wrap(phi[:, :, None] - phi[:, None, :])
+            log_dr = torch.log(torch.sqrt(deta**2 + dphi**2).clamp_min(eps))
+            log_ptmin = torch.log(torch.min(pt[:, :, None], pt[:, None, :]))
+            log_ptsum = torch.log(pt[:, :, None] + pt[:, None, :])
+            m2 = (
+                (e[:, :, None] + e[:, None, :])**2 -
+                (px[:, :, None] + px[:, None, :])**2 -
+                (py[:, :, None] + py[:, None, :])**2 -
+                (pz[:, :, None] + pz[:, None, :])**2
+            ).clamp_min(eps)
+            met_flag = torch.maximum(is_met[:, :, None], is_met[:, None, :])
+
+            # stack features
+            pairs_cont = torch.stack([
+                log_dr,
+                log_ptmin + log_dr,  # kt = pt x dr
+                log_ptmin - log_ptsum,  # z = ptmin / ptsum
+                torch.log(m2),
+                met_flag,
+            ], dim=3)
+
+            # standardize pair features
+            if standardize:
+                pairs_cont = (pairs_cont - pairs_center) / pairs_scale  # type: ignore[operator]
+
+            # fill features of missing pairs and self-pairs on the diagonal
+            off_diag = ~torch.eye(exists.shape[1], dtype=torch.bool, device=exists.device)
+            valid_pairs = exists[:, :, None] & exists[:, None, :] & off_diag
+            pairs_cont = pairs_cont.where(valid_pairs[..., None], missing_value)
+
+        # standardize object features
+        if standardize:
+            object_cont = ((object_cont.reshape(object_cont.shape[0], -1) - center) / scale).reshape(object_cont.shape)
+
+        # fill features of missing objects and features that do not apply
+        object_cont = object_cont.where(exists[..., None] & ~object_cont.isnan(), missing_value)
+
+        # object types and tau decay modes (N,O,2), with type 0 for missing objects and decay mode -1 for all objects
+        # other than taus (including missing ones)
+        types = cat(leps[:, :, L.TYPE], jets[:, :, J.TYPE], met[:, M.TYPE, None])
+        minus_ones = [torch.full_like(t, -1.0) for t in nans]
+        decay_mode = cat(torch.nan_to_num(leps[:, :, L.DECAY_MODE], nan=-1.0), None, None, fill=minus_ones)
+        object_cat = torch.stack([
+            types.where(exists, 0.0).to(torch.int32),
+            decay_mode.to(torch.int32),
+        ], dim=2)
+
+        return object_cont, exists, object_cat, pairs_cont

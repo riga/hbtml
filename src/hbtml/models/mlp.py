@@ -28,7 +28,7 @@ from hbtml.training import (
     setup_devices,
     train,
 )
-from hbtml.util import DotDict, get_arg_names, get_default_args
+from hbtml.util import DotDict, get_arg_names, get_default_args, hbtml_path
 
 MODEL_TYPE = os.path.splitext(os.path.basename(__file__))[0]
 N_FOLDS = 5
@@ -271,10 +271,9 @@ def train_mlp(
     print()
 
     # paths
-    env_path = lambda env_var, fallback: os.getenv(env_var) or os.path.join(os.environ["HBTML_DATA_DIR"], fallback)
-    writer_path = os.path.join(env_path("HBTML_TENSORBOARD_DIR", "tensorboard"), run_name)
-    model_path = os.path.join(env_path("HBTML_MODEL_DIR", "models"), f"{run_name}.pt")
-    cache_path = os.path.join(env_path("HBTML_CACHE_DIR", "cache"), MODEL_TYPE)
+    writer_path = os.path.join(hbtml_path("HBTML_TENSORBOARD_DIR", "tensorboard"), run_name)
+    model_path = os.path.join(hbtml_path("HBTML_MODEL_DIR", "models"), f"{run_name}.pt")
+    cache_path = os.path.join(hbtml_path("HBTML_CACHE_DIR", "cache"), MODEL_TYPE)
 
     # prepare feature extraction
     training_features = TrainingFeatures()
