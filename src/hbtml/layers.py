@@ -96,6 +96,8 @@ class DenseBlock(torch.nn.Module):
         dropout: float = 0.0,
         bias: bool = True,
         zero_init: bool = False,
+        lora_ranks: Sequence[int] | None = None,
+        lora_bias: bool = False,
         generator: torch.Generator | None = None,
     ) -> None:
         super().__init__()
@@ -133,7 +135,7 @@ class DenseBlock(torch.nn.Module):
         if bias:
             torch.nn.init.zeros_(self.linear.bias)
 
-    def forward(self, x: torch.Tensor, logits: bool = False) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, lora_index: torch.Tensor | None = None, logits: bool = False) -> torch.Tensor:
         y = self.linear(x)
         if self.norm_before is not None:
             y = self.norm_before(y)

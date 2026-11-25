@@ -227,7 +227,8 @@ def load_training_data(
     *,
     n_folds: int,
     train_folds: Collection[int],
-    valid_folds: Collection[int],
+    valid_split: float,
+    generator: torch.Generator,
     **kwargs: Any,
 ) -> None:
     """
@@ -236,15 +237,19 @@ def load_training_data(
     `_load_data`, which keeps only events in *channel* when given, places all but the event number on *device*, and
     caches results in *cache_path* when given.
     """
+    if not (0 < valid_split < 1):
+        raise ValueError(f"valid_split must be between 0 and 1, got {valid_split}")
+
     for training_class in training_classes:
         train_data: dict[str, EventData] = {}
         valid_data: dict[str, EventData] = {}
         for process_name in training_class.processes:
             print(f"loading data for process '{process_name}'")
-            leaf_data = _load_data(process_name, features, **kwargs)
-            fold = leaf_data.event_number % n_folds
-            train_data[process_name] = leaf_data.select(torch.isin(fold, torch.tensor(list(train_folds))))
-            valid_data[process_name] = leaf_data.select(torch.isin(fold, torch.tensor(list(valid_folds))))
+            data = _load_data(process_name, features, **kwargs)
+            fold_mask = torch.isin(data.event_number % n_folds, torch.tensor(list(train_folds)))
+            valid_mask = torch.rand(len(data), generator=generator) < valid_split
+            train_data[process_name] = data.select(fold_mask & ~valid_mask)
+            valid_data[process_name] = data.select(fold_mask & valid_mask)
         training_class.set_data(train_data, valid_data)
 
 

@@ -130,12 +130,12 @@ def train_mlp(
     units: Sequence[int] = (128, 128, 128, 128, 128, 128),
     batch_norm: bool = False,
     learning_rate: float = 2e-3,
-    weight_decay: float = 0.3,
+    weight_decay: float = 0.1,
     scheduler_type: str = "plateau_cosine",
-    lr_warmup: int = 1000,
+    lr_warmup: int = 1_000,
     lr_factor: float = 0.2,
-    lr_patience: int = 4,
-    t_max: int = 2500,
+    lr_patience: int = 8,
+    t_max: int = 5_000,
     min_lr_scale: float = 1e-3,
     lr_decay_start: int = 18_000,
     ema_decay: float = 0.0,
@@ -160,6 +160,7 @@ def train_mlp(
             "max_files": None,
             "n_folds": N_FOLDS,
             "fold": fold,
+            "valid_split": 0.25,
             "channel": None,
         },
         "targets": {
@@ -275,10 +276,6 @@ def train_mlp(
     model_path = os.path.join(env_path("HBTML_MODEL_DIR", "models"), f"{run_name}.pt")
     cache_path = os.path.join(env_path("HBTML_CACHE_DIR", "cache"), MODEL_TYPE)
 
-    # prepare fold indices
-    valid_folds = [(cfg.data.fold + 1) % cfg.data.n_folds]
-    train_folds = sorted(set(range(cfg.data.n_folds)) - set(valid_folds) - {cfg.data.fold})
-
     # prepare feature extraction
     training_features = TrainingFeatures()
 
@@ -287,8 +284,9 @@ def train_mlp(
         training_classes.values(),
         training_features,
         n_folds=cfg.data.n_folds,
-        train_folds=train_folds,
-        valid_folds=valid_folds,
+        train_folds=sorted(set(range(cfg.data.n_folds)) - {cfg.data.fold}),
+        valid_split=cfg.data.valid_split,
+        generator=data_generator,
         channel=cfg.data.channel,
         device=data_device,
         cache_path=cache_path,
