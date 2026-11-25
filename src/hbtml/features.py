@@ -298,8 +298,9 @@ class PreprocessGlobal(torch.nn.Module):
     @property
     def embedding_values(self) -> list[list[int]]:
         return [
-            [-1, 1],  # charge setting of lep1
-            [-1, 1],  # charge setting of lep2
+            # disabled for now
+            # [-1, 1],  # charge setting of lep1
+            # [-1, 1],  # charge setting of lep2
         ]
 
     def standardize(
@@ -449,7 +450,7 @@ class PreprocessGlobal(torch.nn.Module):
             log(bbll_pt),
             bbll_eta,
             wrap(ll_phi - met_phi),
-            log1p(mt_l1met / 10.0),
+            log1p(mt_l1met),
             dr(l1, b1),
             dr(l1, b2),
             dr(l2, b1),
@@ -475,7 +476,7 @@ class PreprocessGlobal(torch.nn.Module):
         global_cont = global_cont.where(~global_cont.isnan(), missing_value)
 
         # object categorical features
-        # TODO: disabled for now
+        # disabled for now
         # object_cat = leps[:, :, L.CHARGE].to(torch.int32)
         object_cat = None
 

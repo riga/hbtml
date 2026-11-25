@@ -386,7 +386,9 @@ def train(
 
                 logger.log_validation(step, valid_loss, valid_accs, lr, is_best)
                 if stop:
-                    logger.message(f"no significant improvement since step [bold]{ref_step}[/], stop training")
+                    logger.message(
+                        f"no significant improvement within {min_delta=} since step [bold]{ref_step}[/], stop training",
+                    )
                     break
 
             # check for max steps

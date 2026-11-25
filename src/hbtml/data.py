@@ -197,7 +197,7 @@ def _load_data(
         axis=0,
     )
     if channel_ids is not None:
-        events = events[np.isin(np.asarray(events.channel), channel_ids)]
+        events = events[np.isin(np.asarray(events.channel_id), channel_ids)]
 
     # build features, with tensors being per-event inputs and everything else additional information
     event_weight = torch.from_numpy(np.asarray(events.event_weight))

@@ -163,7 +163,7 @@ def train_mlp(
             "channel": None,
         },
         "targets": {
-            "hh_hbt": {
+            "hh": {
                 "label": 0,
                 "sampler_weight": 1,
                 "processes": {
@@ -172,7 +172,7 @@ def train_mlp(
                     "hh_kl5": {"weight": 1.0},
                 },
             },
-            "tt_hbt": {
+            "tt": {
                 "label": 1,
                 "sampler_weight": 1,
                 "processes": {
@@ -180,7 +180,7 @@ def train_mlp(
                     "tt_dl": {"weight": 1.0},
                 },
             },
-            "dy_hbt": {
+            "dy": {
                 "label": 2,
                 "sampler_weight": 1,
                 "processes": {
@@ -212,7 +212,7 @@ def train_mlp(
             "batch_size": 2048,
             "validate_every": 500,  # in units of training steps
             "stopping_patience": 10,  # in units of validation steps
-            "min_delta": 3e-4,  # min improvement to reset the stopping patience
+            "min_delta": 3e-5,  # min improvement to reset the stopping patience
         },
         "optimizer": {
             "learning_rate": learning_rate,
