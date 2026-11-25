@@ -1,0 +1,3 @@
+[submodule "modules/lbn"]
+	path = modules/lbn
+	url = ../../riga/LBN.git

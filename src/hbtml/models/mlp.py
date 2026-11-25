@@ -15,8 +15,9 @@ from torch.utils.tensorboard import SummaryWriter
 
 from hbtml._types import Any, Callable, Collection, Sequence
 from hbtml.data import TrainingClass, build_sampler, load_training_data
-from hbtml.features import PreprocessGlobal, TrainingFeatures
+from hbtml.features import PreprocessGlobal, PreprocessLBN, TrainingFeatures
 from hbtml.layers import CategoricalEmbedding, DenseBlock
+from hbtml.lbn import LBN
 from hbtml.samplers import MultiSampler, print_sampler_tree
 from hbtml.schedulers import LRScheduler, PlateauCosineLRScheduler, PlateauLRScheduler
 from hbtml.training import (
@@ -43,6 +44,8 @@ class Model(torch.nn.Module):
         embedding_dim: int,
         units: list[int],
         activation: str,
+        lbn_dim: int,
+        lbn_features: Sequence[str],
         batch_norm: bool,
         dropout: float,
         output_dim: int,
@@ -52,13 +55,20 @@ class Model(torch.nn.Module):
 
         # preprocessing of input objects to global features
         self.preprocess_global = PreprocessGlobal()
+        n_in = self.preprocess_global.n_out
 
         # embedding
         embedding_values = embedding_values + self.preprocess_global.embedding_values
         self.embedding = CategoricalEmbedding(embedding_values, embedding_dim, generator=generator)
+        n_in += embedding_dim
 
-        # number of features going into the first dense block
-        n_in = self.preprocess_global.n_out + embedding_dim
+        # optional lbn
+        self.lbn_dim = lbn_dim
+        if self.lbn_dim > 0:
+            self.preprocess_lbn = PreprocessLBN()
+            self.lbn = LBN(self.preprocess_lbn.n_out[0], self.lbn_dim, features=lbn_features)
+            self.lbn_batch_norm = torch.nn.BatchNorm1d(self.lbn.out_features)
+            n_in += self.lbn.out_features
 
         # define sequential blocks
         self.blocks = torch.nn.ModuleList()
@@ -106,15 +116,24 @@ class Model(torch.nn.Module):
     ) -> torch.Tensor:
         # preprocess objects to global features
         cont, global_obj_cat = self.preprocess_global(objects)
+        to_concat = [cont]
 
         # embed, optionally including object categorical features
         cat = global_cat
         if global_obj_cat is not None:
             cat = torch.cat([cat, global_obj_cat], dim=-1)
         cat = self.embedding(cat)
+        to_concat.append(cat)
+
+        # optional lbn
+        if self.lbn_dim > 0:
+            lbn_particles = self.preprocess_lbn(objects)
+            lbn_out = self.lbn(lbn_particles)
+            lbn_out = self.lbn_batch_norm(lbn_out)
+            to_concat.append(lbn_out)
 
         # define full input
-        y = torch.cat([cont, cat], dim=-1)
+        y = torch.cat(to_concat, dim=-1)
 
         # pass through sequential blocks
         for block in self.blocks:
@@ -131,6 +150,7 @@ def train_mlp(
     batch_norm: bool = False,
     learning_rate: float = 2e-3,
     weight_decay: float = 0.1,
+    lbn_dim: int = 0,
     scheduler_type: str = "plateau_cosine",
     lr_warmup: int = 1_000,
     lr_factor: float = 0.2,
@@ -200,6 +220,8 @@ def train_mlp(
             "activation": "gelu",
             "batch_norm": batch_norm,
             "dropout": dropout,
+            "lbn_dim": lbn_dim,
+            "lbn_features": ["log_e", "log_pt", "eta", "phi", "log_m", "pair_cos"],
         },
         "training": {
             "batch_size": 2048,
@@ -257,6 +279,7 @@ def train_mlp(
             ("SD", cfg.general.seed),
             ("UN", cfg.model.units),
             ("AC", cfg.model.activation),
+            ("LB", cfg.model.lbn_dim),
             ("BN", cfg.model.batch_norm),
             ("DO", cfg.model.dropout),
             ("LR", cfg.optimizer.learning_rate),
@@ -490,6 +513,12 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         help="weight decay for the optimizer; default: %(default)s",
     )
     parser.add_argument(
+        "--lbn-dim",
+        type=int,
+        default=defaults.lbn_dim,
+        help="LBN dimension; not used when 0; default: %(default)s",
+    )
+    parser.add_argument(
         "--dropout",
         type=float,
         default=defaults.dropout,
@@ -614,6 +643,7 @@ def _run(args: argparse.Namespace) -> None:
         batch_norm=args.batch_norm,
         learning_rate=args.learning_rate,
         weight_decay=args.weight_decay,
+        lbn_dim=args.lbn_dim,
         scheduler_type=args.scheduler,
         lr_warmup=args.lr_warmup,
         lr_factor=args.lr_factor,

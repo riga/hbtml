@@ -70,7 +70,7 @@ metadata.allow-direct-references = true
 [tool.ruff]
 line-length = 120
 src = ["src"]
-exclude = []
+exclude = ["modules", "src/hbtml/lbn.py"]
 
 [tool.ruff.lint]
 preview = true
@@ -135,7 +135,7 @@ isort.required-imports = ["from __future__ import annotations"]
 [tool.mypy]
 strict = false
 files = ["src/hbtml"]
-exclude = []
+exclude = ["modules", "src/hbtml/lbn.py"]
 disable_error_code = ["no-redef", "no-untyped-def", "valid-type", "method-assign"]
 warn_unreachable = true
 warn_redundant_casts = true

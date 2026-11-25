@@ -720,3 +720,51 @@ class PreprocessObjects(torch.nn.Module):
         ], dim=2)
 
         return object_cont, exists, object_cat, pairs_cont
+
+
+class PreprocessLBN(torch.nn.Module):
+    """
+    Opinionated preprocessing raw object qunatities from ``TrainingFeatures`` to object four-vectors for the LBN.
+    """
+
+    @property
+    def n_out(self) -> tuple[int, int]:
+        # four-vector components (e, px, py, pz) for each of (lep1+2, jet1+2, MET, nu1+2)
+        return (7, 4)
+
+    def forward(
+        self,
+        objects: torch.Tensor,
+        eager: bool = False,
+    ) -> torch.Tensor:
+        fn = inspect.unwrap(self._forward) if eager else self._forward
+        return fn(objects)
+
+    @staticmethod
+    @torch.compile(dynamic=True)
+    def _forward(objects: torch.Tensor) -> torch.Tensor:
+        TF = TrainingFeatures
+        L, J, M, V = TF.LeptonLayout, TF.JetLayout, TF.MetLayout, TF.NeutrinoLayout
+
+        # unpack (N,128) objects, (jets are sorted by decreasing hhbtag score)
+        leps, jets, met, nus = TF.unpack_objects(objects)
+
+        # (N,1,4) met four-vector, massless and without pz, i.e., e = pt
+        met_p4 = torch.stack([
+            met[:, M.PT],
+            met[:, M.PX],
+            met[:, M.PY],
+            torch.zeros_like(met[:, M.PT]),
+        ], dim=1)[:, None]
+
+        # (N,7,4) four-vectors (e, px, py, pz) of lep1-2, the two jets with the highest hhbtag score, met and nu1-2
+        p4 = torch.cat([
+            leps[:, :, L.E:L.PZ + 1],
+            jets[:, :2, J.E:J.PZ + 1],
+            met_p4,
+            nus[:, :, V.E:V.PZ + 1],
+        ], dim=1)
+
+        # zero four-vectors for missing objects (nan-padded, e.g. events with less than two jets), and transpose to
+        # (N,4,7)
+        return torch.nan_to_num(p4, nan=0.0).transpose(1, 2)
