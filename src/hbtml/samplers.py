@@ -512,7 +512,7 @@ def print_sampler_tree(
             row = [
                 label(child, text, prefix + branch, label_color(depth)),
                 str(child.allocation) if isinstance(child, MultiSampler) else "",
-                f"{len(child):_}",
+                f"[{label_color(depth)}]{len(child):_}[/]",
                 f"[dim]{prefix + branch}[/][{label_color(depth)}]{weight:.1%}[/]",
                 share_str,
             ]

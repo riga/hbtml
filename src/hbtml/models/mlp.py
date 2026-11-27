@@ -212,16 +212,20 @@ def train_mlp(
                 "processes": {
                     "tt_sl": {"weight": 1.0},
                     "tt_dl": {"weight": 1.0},
+                    # "tt_fh": {"weight": 1.0},
                 },
             },
             "dy": {
                 "label": 2,
                 "sampler_weight": 1,
                 "processes": {
+                    # "dy_ee_0j": {"weight": 1.0},
                     "dy_ee_1j": {"weight": 1.0},
                     "dy_ee_2j": {"weight": 1.0},
+                    # "dy_mumu_0j": {"weight": 1.0},
                     "dy_mumu_1j": {"weight": 1.0},
                     "dy_mumu_2j": {"weight": 1.0},
+                    # "dy_tautau_0j": {"weight": 1.0},
                     "dy_tautau_1j": {"weight": 1.0},
                     "dy_tautau_2j": {"weight": 1.0},
                 },
