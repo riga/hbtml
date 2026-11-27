@@ -350,6 +350,7 @@ def train_mlp(
     rich.print(f"training split  : [bold]{len(train_sampler):_}[/]")
     rich.print(f"validation split: [bold]{len(valid_sampler):_}[/]")
     rich.print(f"sampling keys   : [bold]{', '.join(sampler_keys)}[/]")
+    rich.print(f"batch size      : [bold]{cfg.training.batch_size}[/]")
     print("training sampler:")
     print_sampler_tree(
         train_sampler,
